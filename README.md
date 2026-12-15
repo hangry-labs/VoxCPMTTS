@@ -431,49 +431,37 @@ Source licensing and attribution are recorded in [LICENSE](LICENSE) and [NOTICE]
 ## Version History
 
 <details markdown="1">
-<summary><strong>v1.2 snapshot and v1.1/v1.0 release notes</strong></summary>
+<summary><strong>v1.2, v1.1 and v1.0 release notes</strong></summary>
 
 Snapshot commands intentionally follow the rolling `latest` tags. Published-release commands retain their readable version tag and pin Docker Hub's immutable top-level OCI digest; that digest is authoritative if a tag is ever changed.
 
-### v1.2 Snapshot
+### v1.2
 
-- Add progressive Opus, AAC, FLAC, Ogg Vorbis, and PCM to the native streaming
-  API while retaining MP3 as the default and in Studio. Refresh saved-voice
-  previews when the audio is replaced under the same name.
-
-- Add a multilingual README-based project website with shared navigation, an
+- Added progressive Opus, AAC, FLAC, Ogg Vorbis, and PCM to the native streaming
+  API while retaining MP3 as the default and in Studio. Fixed stale previews
+  when saved-voice audio is replaced under the same name.
+- Added a multilingual README-based project website with shared navigation, an
   integrated listening gallery, local gallery styles and accessible motion controls.
-- Improve optional text normalization to preserve literal comparisons and arithmetic,
+- Improved optional text normalization to preserve literal comparisons and arithmetic,
   clean prose Markdown and recognized HTML without reading their formatting aloud,
   and avoid whitespace-related normalization errors. Chinese greater-than symbols
   receive the same spoken-symbol handling as less-than symbols.
-- Return a failing CLI exit status for incomplete batches while continuing remaining
+- The CLI returns a failing exit status for incomplete batches while continuing remaining
   entries and retaining successful audio files, so scripts can detect generation or
   required output-writing failures. Optional timestamp warnings remain non-fatal.
-- Reject CLI timestamp output paths that would overwrite generated audio, and
-  align only spoken text when a voice direction is used.
-- Correct prefixed Chinese word tokenization consistently in Nano inference and
+- The CLI rejects timestamp output paths that would overwrite generated audio and
+  aligns only spoken text when a voice direction is used.
+- Corrected prefixed Chinese word tokenization consistently in Nano inference and
   generation-length estimates, matching the character-splitting policy bundled
   with the pinned VoxCPM2 tokenizer. [Qualification results](benchmarks/chinese_tokenization/DETAILS.md)
   cover targeted Chinese fixes and unchanged output across 312 multilingual calls.
-- Update optional native image handling to Pillow 13, remove unused Spaces/Gradio
-  dependencies, and slim the local website builder to its pinned renderer/plugins
+- Updated optional native image handling to Pillow 13, removed unused Spaces/Gradio
+  dependencies, and slimmed the local website builder to its pinned renderer/plugins
   without remote-theme ZIP extraction. The qualified Nano inference stack is
   unchanged.
 
-The current development snapshot is published through the rolling tags from `main`:
-
-**Full image**
-
-```bash
-docker run --name voxcpmtts --restart unless-stopped -p 8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:latest
-```
-
-**Tiny image**
-
-```bash
-docker run --name voxcpmtts-tiny --restart unless-stopped -p 8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:latest_tiny
-```
+See the [v1.2 release](https://github.com/hangry-labs/VoxCPMTTS/releases/tag/v1.2)
+for the full and tiny image references.
 
 ### v1.1
 
