@@ -67,7 +67,7 @@ Twórz głosy na podstawie opisu w języku naturalnym lub nagrania referencyjneg
 Uruchom pełny obraz na karcie NVIDIA:
 
 ```bash
-docker run -d --name voxcpmtts --restart unless-stopped -p 8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.1@sha256:cc5a1f186cd8baeed3fe777b94ebe8a22648dbd30d5100a498bad46b860210a9
+docker run -d --name voxcpmtts --restart unless-stopped -p 8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2@sha256:72e29d70bb2817beb860e7b6ca73a56da87648771df04517c8816a0f1b1f4422
 ```
 
 Następnie otwórz:

@@ -28,13 +28,13 @@ Choose one image and run it on the first visible NVIDIA GPU.
 **Full image:** includes the pinned VoxCPM2 model assets and can run offline after the image pull.
 
 ```bash
-docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.1@sha256:cc5a1f186cd8baeed3fe777b94ebe8a22648dbd30d5100a498bad46b860210a9
+docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2@sha256:72e29d70bb2817beb860e7b6ca73a56da87648771df04517c8816a0f1b1f4422
 ```
 
 **Tiny image:** downloads the model into the persistent volume during first use.
 
 ```bash
-docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.1_tiny@sha256:ca0b5ca41289a931238410d2fcb7c7b8462ed71d4e0a69d8cb6b8cbb17ac2fe6
+docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2_tiny@sha256:8f0b5c0585934988610062b8f30bd00d842145734a609d4d4803f94519c17460
 ```
 
 Then open **[http://localhost:8808](http://localhost:8808)**. Interactive API documentation is available at **[http://localhost:8808/tts/docs](http://localhost:8808/tts/docs)**.
@@ -104,7 +104,7 @@ Generation returns metadata and an expiring capability URL rather than embedding
 When the client or downstream service connects through another host, set `VOXCPM_MCP_BASE_URL` to the externally reachable origin so returned links are usable from that network. Replace `voxcpm.example.com` below with your server's reachable hostname:
 
 ```bash
-docker run -d --name voxcpmtts --restart unless-stopped -p 8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -e VOXCPM_ENABLE_MCP=1 -e VOXCPM_MCP_BASE_URL=http://voxcpm.example.com:8808 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.1@sha256:cc5a1f186cd8baeed3fe777b94ebe8a22648dbd30d5100a498bad46b860210a9
+docker run -d --name voxcpmtts --restart unless-stopped -p 8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -e VOXCPM_ENABLE_MCP=1 -e VOXCPM_MCP_BASE_URL=http://voxcpm.example.com:8808 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2@sha256:72e29d70bb2817beb860e7b6ca73a56da87648771df04517c8816a0f1b1f4422
 ```
 
 The environment switches are startup defaults. Values saved in the System tab take precedence afterward. `task mcp-live-test` verifies both catalogs, calls `talk_simple`, follows its temporary URL, and validates the downloaded MP3.
@@ -223,7 +223,7 @@ curl -X POST "http://localhost:8808/tts/generate" \
 Mount a reference directory when using container-local cloning paths:
 
 ```bash
-docker run --name voxcpmtts --restart unless-stopped -p 8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v "$(pwd)/samples:/data:ro" -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.1@sha256:cc5a1f186cd8baeed3fe777b94ebe8a22648dbd30d5100a498bad46b860210a9
+docker run --name voxcpmtts --restart unless-stopped -p 8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v "$(pwd)/samples:/data:ro" -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2@sha256:72e29d70bb2817beb860e7b6ca73a56da87648771df04517c8816a0f1b1f4422
 ```
 
 ```bash
@@ -478,8 +478,21 @@ docker run -d --name voxcpmtts-tiny --restart unless-stopped -p 127.0.0.1:8808:8
   without remote-theme ZIP extraction. The qualified Nano inference stack is
   unchanged.
 
-See the [v1.2 release](https://github.com/hangry-labs/VoxCPMTTS/releases/tag/v1.2)
-for the full and tiny image references.
+The [v1.2 release](https://github.com/hangry-labs/VoxCPMTTS/releases/tag/v1.2) is available with verified OCI index digests:
+
+**Full image**
+
+```bash
+docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2@sha256:72e29d70bb2817beb860e7b6ca73a56da87648771df04517c8816a0f1b1f4422
+```
+
+**Tiny image**
+
+```bash
+docker run -d --name voxcpmtts-tiny --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2_tiny@sha256:8f0b5c0585934988610062b8f30bd00d842145734a609d4d4803f94519c17460
+```
+
+Docker Hub and GHCR expose the same top-level OCI index digests for both variants.
 
 ### v1.1
 

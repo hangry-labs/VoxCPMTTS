@@ -14,7 +14,7 @@ Local VoxCPM2 speech generation, voice design and reference cloning in one Docke
 container, with Nano-vLLM inference, a browser Studio, streaming audio,
 OpenAI-compatible speech and optional MCP tools.
 
-The commands below run the published **v1.1** release, pinned to matching verified
+The commands below run the published **v1.2** release, pinned to matching verified
 Docker Hub and GHCR OCI indexes.
 
 ## Quick Start
@@ -25,7 +25,7 @@ With Docker, NVIDIA GPU support and a CUDA 12.8-compatible driver installed, run
 offline use after pulling:
 
 ```bash
-docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.1@sha256:cc5a1f186cd8baeed3fe777b94ebe8a22648dbd30d5100a498bad46b860210a9
+docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2@sha256:72e29d70bb2817beb860e7b6ca73a56da87648771df04517c8816a0f1b1f4422
 ```
 
 Open **[http://localhost:8808](http://localhost:8808)**. Interactive API docs are at
@@ -34,7 +34,7 @@ Open **[http://localhost:8808](http://localhost:8808)**. Interactive API docs ar
 For a smaller initial download, choose the **tiny image**:
 
 ```bash
-docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.1_tiny@sha256:ca0b5ca41289a931238410d2fcb7c7b8462ed71d4e0a69d8cb6b8cbb17ac2fe6
+docker run -d --name voxcpmtts --restart unless-stopped -p 127.0.0.1:8808:8808 --gpus all -e CUDA_VISIBLE_DEVICES=0 -e HF_HUB_OFFLINE=0 -e TRANSFORMERS_OFFLINE=0 -v voxcpmtts_data:/app/persistent hangrylabs/voxcpmtts:v1.2_tiny@sha256:8f0b5c0585934988610062b8f30bd00d842145734a609d4d4803f94519c17460
 ```
 
 Tiny downloads the models into the same volume on first use. Keep it online until
@@ -101,8 +101,8 @@ portraits and tags, refine the audio, and reuse saved characters across scripts.
 
 | Variant | Stable release | Rolling tag | Model assets |
 | --- | --- | --- | --- |
-| Full | `v1.1` | `latest` | VoxCPM2 and reference-transcription models baked in |
-| Tiny | `v1.1_tiny` | `latest_tiny` | Download into the persistent cache on first use |
+| Full | `v1.2` | `latest` | VoxCPM2 and reference-transcription models baked in |
+| Tiny | `v1.2_tiny` | `latest_tiny` | Download into the persistent cache on first use |
 
 Both variants are published to `hangrylabs/voxcpmtts` and
 `ghcr.io/hangry-labs/voxcpmtts`. The pinned full/tiny commands above use verified
