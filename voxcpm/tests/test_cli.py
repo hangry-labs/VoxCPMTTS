@@ -682,3 +682,107 @@ def test_design_writes_timestamp_sidecar_when_requested(monkeypatch, tmp_path):
     sidecar = json.loads((tmp_path / "out.timestamps.json").read_text(encoding="utf-8"))
     assert sidecar["level"] == "word"
     assert sidecar["items"][0]["text"] == "hello"
+
+
+@pytest.mark.parametrize("command", [["design"], []], ids=["design", "legacy"])
+@pytest.mark.parametrize("alias", ["identical", "absolute", "symlink", "hardlink"])
+def test_single_rejects_timestamp_output_aliases(monkeypatch, tmp_path, capsys, command, alias):
+    monkeypatch.chdir(tmp_path)
+    audio_path = tmp_path / "out.wav"
+    audio_path.write_bytes(b"existing WAV")
+    if alias == "identical":
+        sidecar = Path("out.wav")
+    elif alias == "absolute":
+        sidecar = audio_path
+    else:
+        sidecar = tmp_path / "out.json"
+        try:
+            if alias == "symlink":
+                sidecar.symlink_to(audio_path)
+            else:
+                sidecar.hardlink_to(audio_path)
+        except OSError as exc:
+            pytest.skip(f"Cannot create {alias}: {exc}")
+    monkeypatch.setattr(cli, "load_model", lambda args: pytest.fail("Model must not load"))
+
+    with pytest.raises(SystemExit) as exc:
+        run_main(monkeypatch, [
+            *command, "--text", "Hello.", "--output", "out.wav",
+            "--timestamps", "--timestamp-output", str(sidecar),
+        ])
+
+    assert exc.value.code == 2
+    assert "must not point to an audio output file" in capsys.readouterr().err
+    assert audio_path.read_bytes() == b"existing WAV"
+
+
+@pytest.mark.parametrize("command", [["batch"], []], ids=["batch", "legacy"])
+def test_batch_rejects_timestamp_output_alias_of_later_wav(monkeypatch, tmp_path, command):
+    input_path = tmp_path / "in.txt"
+    input_path.write_text("First line.\nSecond line.\n", encoding="utf-8")
+    later_audio_path = tmp_path / "output_002.wav"
+    extra_args = []
+    if command:
+        later_audio_path.write_bytes(b"existing WAV")
+        sidecar = tmp_path / "output_001.timestamps.json"
+        try:
+            sidecar.hardlink_to(later_audio_path)
+        except OSError as exc:
+            pytest.skip(f"Cannot create hard link: {exc}")
+    else:
+        # The later WAV need not exist yet for an explicit legacy path to collide.
+        extra_args = ["--timestamp-output", str(later_audio_path)]
+    monkeypatch.setattr(cli, "load_model", lambda args: pytest.fail("Model must not load"))
+
+    with pytest.raises(SystemExit) as exc:
+        run_main(monkeypatch, [
+            *command, "--input", str(input_path), "--output-dir", str(tmp_path),
+            "--timestamps", *extra_args,
+        ])
+
+    assert exc.value.code == 2
+    assert not (tmp_path / "output_001.wav").exists()
+    if command:
+        assert later_audio_path.read_bytes() == b"existing WAV"
+    else:
+        assert not later_audio_path.exists()
+
+
+@pytest.mark.parametrize("command", ["design", "clone", "batch", "legacy", "legacy-batch"])
+def test_voice_control_goes_to_synthesis_only(monkeypatch, tmp_path, command):
+    import voxcpm.timestamps as timestamps
+
+    lines = ["(Aside) This is spoken."]
+    if command in {"batch", "legacy-batch"}:
+        lines.append("Here is another line.")
+        input_path = tmp_path / "in.txt"
+        input_path.write_text("\n".join(lines), encoding="utf-8")
+        argv = ["batch"] if command == "batch" else []
+        argv += ["--input", str(input_path), "--output-dir", str(tmp_path)]
+        audio_paths = [tmp_path / "output_001.wav", tmp_path / "output_002.wav"]
+        sidecars = [path.with_suffix(".timestamps.json") for path in audio_paths]
+    else:
+        audio_paths = [tmp_path / "out.wav"]
+        sidecars = [tmp_path / "sidecar.json"]
+        argv = [command] if command != "legacy" else []
+        argv += ["--text", lines[0], "--output", str(audio_paths[0]), "--timestamp-output", str(sidecars[0])]
+        if command == "clone":
+            reference_path = tmp_path / "reference.wav"
+            reference_path.touch()
+            argv += ["--reference-audio", str(reference_path)]
+
+    dummy_model = DummyModel()
+    monkeypatch.setattr(cli, "load_model", lambda args: dummy_model)
+    monkeypatch.setattr(cli, "sf", types.SimpleNamespace(
+        write=lambda path, *_: Path(path).write_bytes(b"WAV output"),
+    ))
+    monkeypatch.setattr(timestamps, "align_audio_file", lambda **kwargs: {"text": kwargs["text"]})
+
+    run_main(monkeypatch, [*argv, "--control", "Warm and calm", "--seed", "123", "--timestamps"])
+
+    assert [call["text"] for call in dummy_model.calls] == [f"(Warm and calm){line}" for line in lines]
+    assert all(call["seed"] == 123 for call in dummy_model.calls)
+    if command == "clone":
+        assert dummy_model.calls[0]["reference_wav_path"] == str(reference_path)
+    assert [path.read_bytes() for path in audio_paths] == [b"WAV output"] * len(lines)
+    assert [json.loads(path.read_text(encoding="utf-8"))["text"] for path in sidecars] == lines

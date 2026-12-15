@@ -277,6 +277,7 @@ def load_model(args):
 
 def _run_single(args, parser, *, text: str, output: str, prompt_text: str | None):
     output_path = validate_output_path(output)
+    validate_timestamp_outputs(args, parser, [output_path])
 
     if args.prompt_audio:
         require_file_exists(args.prompt_audio, parser, "prompt audio file")
@@ -286,7 +287,7 @@ def _run_single(args, parser, *, text: str, output: str, prompt_text: str | None
     model = load_model(args)
 
     audio_array = model.generate(
-        text=text,
+        text=build_final_text(text, args.control),
         prompt_wav_path=args.prompt_audio,
         prompt_text=prompt_text,
         reference_wav_path=args.reference_audio,
@@ -312,17 +313,15 @@ def _run_single(args, parser, *, text: str, output: str, prompt_text: str | None
 
 def cmd_design(args, parser):
     validate_design_args(args, parser)
-    final_text = build_final_text(args.text, args.control)
     return _run_single(
-        args, parser, text=final_text, output=args.output, prompt_text=None
+        args, parser, text=args.text, output=args.output, prompt_text=None
     )
 
 
 def cmd_clone(args, parser):
     prompt_text = validate_clone_args(args, parser)
-    final_text = build_final_text(args.text, args.control)
     return _run_single(
-        args, parser, text=final_text, output=args.output, prompt_text=prompt_text
+        args, parser, text=args.text, output=args.output, prompt_text=prompt_text
     )
 
 
@@ -338,6 +337,8 @@ def cmd_batch(args, parser):
         sys.exit("Error: Input file is empty")
 
     prompt_text = validate_batch_args(args, parser)
+    audio_paths = [output_dir / f"output_{i:03d}.wav" for i in range(1, len(texts) + 1)]
+    validate_timestamp_outputs(args, parser, audio_paths)
     model = load_model(args)
 
     prompt_audio_path = None
@@ -354,11 +355,10 @@ def cmd_batch(args, parser):
 
     success_count = 0
 
-    for i, text in enumerate(texts, 1):
+    for i, (text, output_file) in enumerate(zip(texts, audio_paths, strict=True), 1):
         try:
-            final_text = build_final_text(text, args.control)
             audio_array = model.generate(
-                text=final_text,
+                text=build_final_text(text, args.control),
                 prompt_wav_path=prompt_audio_path,
                 prompt_text=prompt_text,
                 reference_wav_path=reference_audio_path,
@@ -370,14 +370,13 @@ def cmd_batch(args, parser):
                 seed=args.seed,
             )
 
-            output_file = output_dir / f"output_{i:03d}.wav"
             _get_soundfile().write(str(output_file), audio_array, model.tts_model.sample_rate)
 
             duration = len(audio_array) / model.tts_model.sample_rate
             print(f"Saved: {output_file} ({duration:.2f}s)", file=sys.stderr)
             maybe_write_timestamps(
                 args,
-                text=final_text,
+                text=text,
                 audio_path=output_file,
                 sample_rate=model.tts_model.sample_rate,
             )
@@ -395,14 +394,39 @@ def default_timestamp_path(audio_path: Path) -> Path:
     return audio_path.with_suffix(".timestamps.json")
 
 
+def timestamp_output_path(args, audio_path: Path) -> Path:
+    requested_output = getattr(args, "timestamp_output", None)
+    return Path(requested_output) if requested_output else default_timestamp_path(audio_path)
+
+
+def existing_file_id(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return (stat.st_dev, stat.st_ino) if stat.st_ino else None
+
+
+def validate_timestamp_outputs(args, parser, audio_paths: list[Path]) -> None:
+    if not getattr(args, "timestamps", False):
+        return
+
+    # Resolved paths cover unwritten files and symlinks; file IDs cover hard links.
+    audio_targets = {path.resolve() for path in audio_paths}
+    audio_file_ids = {existing_file_id(path) for path in audio_paths} - {None}
+    for audio_path in audio_paths:
+        sidecar = timestamp_output_path(args, audio_path)
+        if sidecar.resolve() in audio_targets or existing_file_id(sidecar) in audio_file_ids:
+            parser.error(f"Timestamp output '{sidecar}' must not point to an audio output file.")
+
+
 def maybe_write_timestamps(args, *, text: str, audio_path: Path, sample_rate: int) -> None:
     if not getattr(args, "timestamps", False):
         return
 
     from voxcpm.timestamps import align_audio_file
 
-    requested_output = getattr(args, "timestamp_output", None)
-    output_path = Path(requested_output) if requested_output else default_timestamp_path(audio_path)
+    output_path = timestamp_output_path(args, audio_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         result = align_audio_file(
