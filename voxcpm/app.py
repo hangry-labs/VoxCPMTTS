@@ -17,6 +17,7 @@ from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from hashlib import blake2s
 from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -280,15 +281,24 @@ FORMAT_ALIASES = {
     "vorbis": "ogg",
 }
 STREAM_FORMATS = {
-    "mp3": {
-        "label": "Progressive MP3",
-        "extension": "mp3",
-        "media_type": "audio/mpeg",
-    },
+    name: {
+        "label": f"Progressive {OUTPUT_FORMATS[name]['label']}",
+        "extension": OUTPUT_FORMATS[name]["extension"],
+        "media_type": OUTPUT_FORMATS[name]["media_type"],
+        "ui": name == "mp3",
+        **({"sample_rate": rate} if rate else {}),
+    }
+    for name, rate in (
+        ("mp3", None),
+        ("opus", 48_000),
+        ("aac", None),
+        ("flac", None),
+        ("ogg", None),
+        ("pcm", OUTPUT_FORMATS["pcm"]["sample_rate"]),
+    )
 }
 STREAM_FORMAT_ALIASES = {
-    ".mp3": "mp3",
-    "mpeg": "mp3",
+    alias: name for alias, name in FORMAT_ALIASES.items() if name in STREAM_FORMATS
 }
 ASR_MODEL_ID = os.getenv("VOXCPM_ASR_MODEL_ID", "openai/whisper-base")
 ASR_MODEL_REVISION = os.getenv(
@@ -951,9 +961,10 @@ def encode_audio_stream(
     normalize_loudness: bool = False,
 ) -> Iterator[bytes]:
     normalized_format = normalize_stream_format(output_format)
-    ffmpeg_args = OUTPUT_FORMATS[normalized_format]["ffmpeg_args"]
-    if ffmpeg_args is None:
-        raise RuntimeError(f"{normalized_format} does not support progressive streaming")
+    ffmpeg_args = list(OUTPUT_FORMATS[normalized_format]["ffmpeg_args"])
+    if normalized_format in {"opus", "ogg"}:
+        # Short Ogg pages let the client decode audio without waiting a second.
+        ffmpeg_args += ["-page_duration", "100000"]
 
     command = [
         "ffmpeg",
@@ -968,10 +979,18 @@ def encode_audio_stream(
         "1",
         "-ar",
         str(sample_rate),
+        "-probesize",
+        "32",
+        "-analyzeduration",
+        "1",
         "-i",
         "pipe:0",
         *(["-af", LOUDNESS_NORMALIZATION_FILTER] if normalize_loudness else []),
         *ffmpeg_args,
+        "-ar",
+        str(STREAM_FORMATS[normalized_format].get("sample_rate", sample_rate)),
+        "-flush_packets",
+        "1",
         "pipe:1",
     ]
     try:
@@ -1014,19 +1033,12 @@ def encode_audio_stream(
     writer = threading.Thread(target=write_chunks, name="voxcpmtts-stream-encoder", daemon=True)
     writer.start()
     try:
-        while True:
-            data = process.stdout.read(65536)
-            if data:
-                yield data
-                continue
-            if process.poll() is not None:
-                break
+        # read() would wait for a full buffer even when FFmpeg has flushed audio.
+        while data := process.stdout.read1(65536):
+            yield data
+        process.wait(timeout=5)
     finally:
         stop_writer.set()
-        try:
-            process.stdin.close()
-        except OSError:
-            pass
         if process.poll() is None:
             process.terminate()
         writer.join(timeout=5)
@@ -1162,7 +1174,7 @@ class TTSRequest(BaseModel):
 
 
 class StreamingTTSRequest(TTSRequest):
-    stream_format: str = Field("mp3", description="Progressive response format. Supported: mp3.")
+    stream_format: str = Field("mp3", description=f"Progressive response format: {', '.join(STREAM_FORMATS)}.")
 
 
 class MagicTakeRequest(BaseModel):
@@ -2109,7 +2121,7 @@ def progressive_audio_response(
     headers = {
         "Content-Disposition": f"inline; filename=voxcpm-stream.{extension}",
         "X-VoxCPM-Model": DEFAULT_MODEL_ID,
-        "X-VoxCPM-Sample-Rate": str(sample_rate),
+        "X-VoxCPM-Sample-Rate": str(STREAM_FORMATS[output_format].get("sample_rate", sample_rate)),
         "X-VoxCPM-Route": route_name,
         "X-VoxCPM-Format": output_format,
         "X-VoxCPM-Streaming": "progressive-chunks",
@@ -2179,6 +2191,13 @@ def get_status_payload() -> dict:
     }
 
 
+def _voice_profile_audio_url(name: str, route: str, filename: str) -> str | None:
+    if not filename:
+        return None
+    revision = blake2s(filename.encode("utf-8"), digest_size=8).hexdigest()
+    return f"/tts/voice-profiles/{name}/{route}?v={revision}"
+
+
 def voice_profile_payloads() -> list[dict[str, Any]]:
     return [
         {
@@ -2196,8 +2215,8 @@ def voice_profile_payloads() -> list[dict[str, Any]]:
             "control": profile["control"],
             "recipe": profile["recipe"],
             "created_at": profile["created_at"],
-            "audio_url": f"/tts/voice-profiles/{name}/audio" if profile["audio_file"] else None,
-            "design_audio_url": f"/tts/voice-profiles/{name}/design-audio" if profile["design_audio_file"] else None,
+            "audio_url": _voice_profile_audio_url(name, "audio", profile["audio_file"]),
+            "design_audio_url": _voice_profile_audio_url(name, "design-audio", profile["design_audio_file"]),
             "portrait_url": f"/tts/voice-profiles/{name}/portrait" if profile["portrait_file"] else None,
         }
         for name, profile in sorted(load_voice_profiles(VOICE_PROFILE_DIR).items())
@@ -2999,7 +3018,7 @@ def voice_profile_audio(profile_name: str) -> FileResponse:
     audio_path = profile.get("ref_audio")
     if not audio_path:
         raise HTTPException(status_code=404, detail="Designed voice profiles do not contain reference audio.")
-    return FileResponse(audio_path, filename=Path(audio_path).name)
+    return FileResponse(audio_path, filename=Path(audio_path).name, headers={"Cache-Control": "no-store"})
 
 
 @api.get("/tts/voice-profiles/{profile_name}/design-audio")
@@ -3011,7 +3030,7 @@ def voice_profile_design_audio(profile_name: str) -> FileResponse:
     audio_path = profile.get("design_ref_audio")
     if not audio_path:
         raise HTTPException(status_code=404, detail="Voice profile has no stored design reference audio.")
-    return FileResponse(audio_path, filename=Path(audio_path).name)
+    return FileResponse(audio_path, filename=Path(audio_path).name, headers={"Cache-Control": "no-store"})
 
 
 @api.get("/tts/voice-profiles/{profile_name}/portrait")

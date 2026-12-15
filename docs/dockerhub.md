@@ -221,7 +221,11 @@ curl -X POST "http://localhost:8808/tts/generate" \
   -o ultimate.mp3
 ```
 
-Progressive MP3 streaming:
+Progressive streaming defaults to MP3. The v1.2 snapshot also supports `opus`
+(Ogg/Opus), `aac` (ADTS), `flac`, `ogg` (Vorbis), and `pcm` (raw mono 16-bit
+little-endian at 24 kHz). Discover formats on your image at
+`GET /tts/stream-formats`. The browser Studio uses MP3, and WAV is available
+for completed audio responses.
 
 ```bash
 curl --no-buffer -X POST "http://localhost:8808/tts/stream" \

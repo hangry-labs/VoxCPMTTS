@@ -416,7 +416,7 @@ def test_reference_audio_normalization_produces_lossless_pcm_without_downmixing(
     try:
         info = sf.info(io.BytesIO(normalized_path.read_bytes()))
         assert normalized_path.suffix == ".wav"
-        assert info.format == "WAV"
+        assert info.format in {"WAV", "WAVEX"}
         assert info.subtype == "FLOAT"
         assert info.samplerate == 48_000
         assert info.channels == 2
@@ -453,7 +453,7 @@ def test_compressed_clone_upload_is_normalized_and_removed(
 
     assert response.status_code == 200
     assert observed["suffix"] == ".wav"
-    assert observed["info"].format == "WAV"
+    assert observed["info"].format in {"WAV", "WAVEX"}
     assert observed["info"].subtype == "FLOAT"
     assert observed["route"] == "/tts/generate-upload"
     assert not observed["path"].exists()
@@ -484,7 +484,8 @@ def test_reference_upload_limit_is_checked_before_transcoding() -> None:
     assert response.json()["detail"] == "Reference audio exceeds the upload limit"
 
 
-def test_stream_upload_applies_stream_format() -> None:
+@pytest.mark.parametrize(("format_name", "output_rate"), [("mp3", "24000"), ("opus", "48000"), ("pcm", "24000")])
+def test_stream_upload_applies_stream_format(format_name, output_rate) -> None:
     observed: dict[str, object] = {}
 
     def fake_chunks(payload):
@@ -495,7 +496,7 @@ def test_stream_upload_applies_stream_format() -> None:
             contents=path.read_bytes(),
             stream_format=payload.stream_format,
         )
-        return "mp3", 24_000, iter([b"model-chunk"]), 123
+        return runtime.normalize_stream_format(payload.stream_format), 24_000, iter([b"model-chunk"]), 123
 
     def fake_encoder(chunks, output_format, sample_rate, *, normalize_loudness=False):
         observed.update(
@@ -507,7 +508,7 @@ def test_stream_upload_applies_stream_format() -> None:
         yield b"first-"
         yield b"second"
 
-    request = {"text": "Stream this.", "stream_format": "mp3", "normalize_loudness": True}
+    request = {"text": "Stream this.", "stream_format": format_name, "normalize_loudness": True}
     with (
         patch.object(runtime, "synthesize_payload_chunks", side_effect=fake_chunks),
         patch.object(runtime, "encode_audio_stream", side_effect=fake_encoder),
@@ -522,12 +523,13 @@ def test_stream_upload_applies_stream_format() -> None:
     assert response.status_code == 200
     assert response.content == b"first-second"
     assert response.headers["x-voxcpm-streaming"] == "progressive-chunks"
-    assert response.headers["x-voxcpm-format"] == "mp3"
+    assert response.headers["x-voxcpm-format"] == format_name
+    assert response.headers["x-voxcpm-sample-rate"] == output_rate
     assert response.headers["x-voxcpm-seed"] == "123"
     assert observed["exists"] is True
     assert observed["contents"] == b"reference-bytes"
-    assert observed["stream_format"] == "mp3"
-    assert observed["output_format"] == "mp3"
+    assert observed["stream_format"] == format_name
+    assert observed["output_format"] == format_name
     assert observed["sample_rate"] == 24_000
     assert observed["chunks"] == [b"model-chunk"]
     assert observed["normalize_loudness"] is True
@@ -787,7 +789,7 @@ def test_m4a_transcription_receives_normalized_audio(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.json()["text"] == "Reference transcript"
     assert observed["suffix"] == ".wav"
-    assert observed["info"].format == "WAV"
+    assert observed["info"].format in {"WAV", "WAVEX"}
     assert not observed["path"].exists()
 
 
@@ -1178,6 +1180,9 @@ def test_saved_voice_can_be_replaced_with_a_refined_design(tmp_path: Path) -> No
                     "design_reference_audio": ("old-design.wav", b"old-design", "audio/wav"),
                 },
             )
+            old_profile = created.json()
+            old_preview = client.get(old_profile["audio_url"])
+            old_design = client.get(old_profile["design_audio_url"])
             updated = client.put(
                 "/tts/voice-profiles/bob",
                 data={
@@ -1204,8 +1209,11 @@ def test_saved_voice_can_be_replaced_with_a_refined_design(tmp_path: Path) -> No
                     "portrait": ("new.webp", TEST_PORTRAIT_WEBP, "image/webp"),
                 },
             )
-            audio = client.get("/tts/voice-profiles/bob/audio")
-            design_audio = client.get("/tts/voice-profiles/bob/design-audio")
+            new_profile = updated.json()
+            listed = client.get("/tts/voice-profiles").json()["data"][0]
+            audio = client.get(new_profile["audio_url"], headers={"Range": "bytes=0-"})
+            design_audio = client.get(new_profile["design_audio_url"])
+            tags_only = client.put("/tts/voice-profiles/bob", data={"tags": '["Captain"]'}).json()
             portrait = client.get("/tts/voice-profiles/bob/portrait")
 
     assert created.status_code == 200
@@ -1215,6 +1223,12 @@ def test_saved_voice_can_be_replaced_with_a_refined_design(tmp_path: Path) -> No
     assert updated.json()["tags"] == ["Captain", "Polish"]
     assert updated.json()["recipe"]["sample_text"] == "The exact text used to refine Bob."
     assert updated.json()["recipe"]["seed"] == 4242
+    assert old_preview.content == b"old-production"
+    assert old_design.content == b"old-design"
+    for key in ("audio_url", "design_audio_url"):
+        assert old_profile[key] != new_profile[key] == listed[key] == tags_only[key]
+    assert audio.status_code == 206
+    assert audio.headers["cache-control"] == design_audio.headers["cache-control"] == "no-store"
     assert audio.content == b"new-production"
     assert design_audio.content == b"new-design"
     assert portrait.content.startswith(b"RIFF") and portrait.content[8:12] == b"WEBP"

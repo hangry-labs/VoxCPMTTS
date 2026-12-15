@@ -283,16 +283,24 @@ curl -X POST "http://localhost:8808/tts/generate" \
 
 Use `input_type: "ssml"` for standard SSML without Hangry Labs voice definitions or free-form directions. Use the supported standard `<prosody>` controls for portable rate, pitch, and volume changes; natural-language turn direction is intentionally namespaced as `h:direction` and requires `input_type: "ssml-h"`. Capabilities and limits are available from `GET /tts/ssml/capabilities`. Markup is never inferred when `input_type` is omitted.
 
-Progressive MP3 streaming begins returning encoded model chunks before synthesis finishes:
+`/tts/stream` and `/tts/stream-upload` return encoded audio as the model generates it.
+Set `stream_format` to `mp3` (the default), `opus` (Ogg/Opus), `aac` (ADTS),
+`flac`, `ogg` (Vorbis), or `pcm` (raw mono signed 16-bit little-endian at 24 kHz).
+The same formats work for plain text, SSML, and SSML-H. Discover them with
+`GET /tts/stream-formats`. The browser Studio still streams MP3.
 
 ```bash
 curl --no-buffer -X POST "http://localhost:8808/tts/stream" \
   -H "Content-Type: application/json" \
-  -d '{"text":"This audio is generated and played progressively.","stream_format":"mp3"}' \
-  -o streamed.mp3
+  -d '{"text":"This audio is generated and played progressively.","stream_format":"opus"}' \
+  -o streamed.opus
 ```
 
-Set `normalize_loudness` to `true` to apply output-level normalization toward `-16 LUFS` with a `-1.5 dBTP` true-peak ceiling. It runs once, after complete text, SSML, or Magic assembly, and is also supported by progressive MP3 streaming. Reference audio, generated Magic takes, and denoising stay unnormalized. Text preprocessing remains the separate `normalize` option.
+WAV is available from `/tts/generate` and `/v1/audio/speech`, not the native
+streaming endpoints: standard WAV headers need the final audio size. The
+OpenAI-compatible endpoint returns encoded audio after synthesis completes.
+
+Set `normalize_loudness` to `true` to apply output-level normalization toward `-16 LUFS` with a `-1.5 dBTP` true-peak ceiling. It runs once after complete text, SSML, or Magic assembly, or once through the streaming encoder. Streaming normalization can add buffering before the first playable audio. Reference audio, generated Magic takes, and denoising stay unnormalized. Text preprocessing remains the separate `normalize` option.
 
 Long-form protection is enabled by default for native and OpenAI-compatible requests. It keeps the same seed and conditioning while dividing long text near complete sentence or clause boundaries, then joins sections with a short natural pause. Set `protect_long_audio` to `false` only when one uninterrupted model pass is explicitly required.
 
@@ -428,6 +436,10 @@ Source licensing and attribution are recorded in [LICENSE](LICENSE) and [NOTICE]
 Snapshot commands intentionally follow the rolling `latest` tags. Published-release commands retain their readable version tag and pin Docker Hub's immutable top-level OCI digest; that digest is authoritative if a tag is ever changed.
 
 ### v1.2 Snapshot
+
+- Add progressive Opus, AAC, FLAC, Ogg Vorbis, and PCM to the native streaming
+  API while retaining MP3 as the default and in Studio. Refresh saved-voice
+  previews when the audio is replaced under the same name.
 
 - Add a multilingual README-based project website with shared navigation, an
   integrated listening gallery, local gallery styles and accessible motion controls.
